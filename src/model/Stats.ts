@@ -20,16 +20,28 @@ export type TAshareStats = {
 
 const FULL_HISTORY_BARS = 250;
 
-// 汇总 stock_dict / stock_trade / stock_signal / news_flash 的核心统计
+// 汇总 stock_dict / daily_bar / stock_trade / stock_signal / news_flash 的核心统计
 export const getAshareStats = async (): Promise<TAshareStats> => {
-  const [stocks, latestDaily, fullHistoryRows, latestSignal, newsTotal, newsMatched, latestNews] =
+  const [stocks, latestDailyRows, fullHistoryRows, latestSignal, newsTotal, newsMatched, latestNews] =
     await Promise.all([
       prisma.stockDict.count({ where: { isActive: true, type: 'stock' } }),
-      prisma.stockTrade.findFirst({ orderBy: { date: 'desc' }, select: { date: true } }),
-      // 历史已满（>=250 根）的股票数：groupBy having 的子查询计数
+      prisma.$queryRaw<{ date: Date | null }[]>`
+        WITH canonical AS (
+          SELECT stock_code, date FROM daily_bar
+          UNION
+          SELECT stock_code, date FROM stock_trade
+        )
+        SELECT MAX(date) AS date FROM canonical
+      `,
+      // 两表按 stock_code+date 去重：新标准表优先建设，旧表历史在迁移期仍计入完整度
       prisma.$queryRaw<{ cnt: bigint }[]>`
+        WITH canonical AS (
+          SELECT stock_code, date FROM daily_bar
+          UNION
+          SELECT stock_code, date FROM stock_trade
+        )
         SELECT COUNT(*) AS cnt FROM (
-          SELECT stock_code FROM stock_trade GROUP BY stock_code HAVING COUNT(*) >= ${FULL_HISTORY_BARS}
+          SELECT stock_code FROM canonical GROUP BY stock_code HAVING COUNT(*) >= ${FULL_HISTORY_BARS}
         ) t
       `,
       prisma.stockSignal.findFirst({ orderBy: { date: 'desc' }, select: { date: true } }),
@@ -38,10 +50,18 @@ export const getAshareStats = async (): Promise<TAshareStats> => {
       prisma.newsFlash.findFirst({ orderBy: { publishedAt: 'desc' }, select: { publishedAt: true } })
     ]);
 
-  const dailyDate = latestDaily?.date ?? null;
-  const dailyCount = dailyDate
-    ? await prisma.stockTrade.count({ where: { date: dailyDate } })
-    : 0;
+  const dailyDate = latestDailyRows[0]?.date ?? null;
+  const dailyCountRows = dailyDate
+    ? await prisma.$queryRaw<{ cnt: bigint }[]>`
+        WITH canonical AS (
+          SELECT stock_code, date FROM daily_bar
+          UNION
+          SELECT stock_code, date FROM stock_trade
+        )
+        SELECT COUNT(*) AS cnt FROM canonical WHERE date = ${dailyDate}
+      `
+    : [];
+  const dailyCount = Number(dailyCountRows[0]?.cnt ?? 0);
 
   // 最新信号日期的两类信号计数
   const signalDate = latestSignal?.date ?? null;

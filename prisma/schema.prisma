@@ -9,18 +9,24 @@ datasource db {
 
 // 用户（账号密码或 OAuth 登录：飞书/Lark/GitHub）
 model User {
-  id           String      @id @default(uuid())
-  username     String      @unique
-  passwordHash String      @map("password_hash") // '!oauth' 表示未设密码、仅 OAuth 登录
+  id           String              @id @default(uuid())
+  username     String              @unique
+  passwordHash String              @map("password_hash") // '!oauth' 表示未设密码、仅 OAuth 登录
   name         String?
-  role         String      @default("member") // admin / member
-  larkUnionId  String?     @unique @map("lark_union_id")
-  githubId     String?     @unique @map("github_id") // GitHub 数字 id 转字符串
-  avatarUrl    String?     @map("avatar_url")
-  createdAt    DateTime    @default(now()) @map("created_at")
+  role         String              @default("member") // admin / member
+  larkUnionId  String?             @unique @map("lark_union_id")
+  githubId     String?             @unique @map("github_id") // GitHub 数字 id 转字符串
+  avatarUrl    String?             @map("avatar_url")
+  createdAt    DateTime            @default(now()) @map("created_at")
   emails       UserEmail[]
   watchlists   Watchlist[]
   positions    Position[]
+  candidates   StrategyCandidate[]
+  factorDefinitions FactorDefinition[]
+  factorRuns FactorRun[]
+  factorAnalysisRuns FactorAnalysisRun[]
+  strategyDefinitions StrategyDefinition[]
+  backtestRuns BacktestRun[]
 
   @@map("users")
 }
@@ -53,27 +59,49 @@ model Invitation {
 
 // 股票字典（全系统主线：A股/港股/指数/ETF；code 为带市场前缀的 fullCode，如 SH600519/HK00700）
 model StockDict {
-  code              String       @id @db.VarChar(20) // fullCode：SH600519/SZ000001/BJ430047/HK00700
-  market            String       @db.VarChar(10) // SH/SZ/BJ/HK
-  name              String       @db.VarChar(100)
-  formerNames       String?      @map("former_names") // 曾用名，逗号分隔
-  type              String       @default("stock") @db.VarChar(10) // stock/index/etf
-  marketCap         Float?       @map("market_cap") // 总市值（元）
-  floatMarketCap    Float?       @map("float_market_cap") // 流通市值（元）
-  mainBusiness      Json?        @map("main_business") // 主营业务
-  profitComposition Json?        @map("profit_composition") // 盈利构成
+  code              String                    @id @db.VarChar(20) // fullCode：SH600519/SZ000001/BJ430047/HK00700
+  market            String                    @db.VarChar(10) // SH/SZ/BJ/HK
+  name              String                    @db.VarChar(100)
+  formerNames       String?                   @map("former_names") // 曾用名，逗号分隔
+  type              String                    @default("stock") @db.VarChar(10) // stock/index/etf
+  marketCap         Float?                    @map("market_cap") // 总市值（元）
+  floatMarketCap    Float?                    @map("float_market_cap") // 流通市值（元）
+  mainBusiness      Json?                     @map("main_business") // 主营业务
+  profitComposition Json?                     @map("profit_composition") // 盈利构成
   financials        Json? // 常用财务指标快照（PE/PB/ROE 等）
-  listedDate        DateTime?    @map("listed_date") @db.Date
-  isActive          Boolean      @default(true) @map("is_active") // 退市置 false
-  fundamentalsAt    DateTime?    @map("fundamentals_at") // 基本面最近回填时间（慢速回填调度依据）
-  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamp(0)
-  updatedAt         DateTime     @updatedAt @map("updated_at") @db.Timestamp(0)
+  listedDate        DateTime?                 @map("listed_date") @db.Date
+  isActive          Boolean                   @default(true) @map("is_active") // 退市置 false
+  fundamentalsAt    DateTime?                 @map("fundamentals_at") // 基本面最近回填时间（慢速回填调度依据）
+  createdAt         DateTime                  @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt         DateTime                  @updatedAt @map("updated_at") @db.Timestamp(0)
   trades            StockTrade[]
   newsStocks        NewsStock[]
   plateStocks       PlateStock[]
   watchlists        Watchlist[]
   positions         Position[]
   signals           StockSignal[]
+  dailyBars         DailyBar[]
+  adjustmentFactors AdjustmentFactor[]
+  corporateActions  CorporateAction[]
+  quoteSnapshots    QuoteSnapshot[]
+  minuteBars        Bar1m[]
+  valuations        ValuationDaily[]
+  fundFlows         FundFlow[]
+  limitPoolEvents   LimitPoolEvent[]
+  limitPoolDays     LimitPoolDaily[]
+  financialReports  FinancialReport[]
+  announcementLinks AnnouncementStock[]
+  candidates        StrategyCandidate[]
+  statusHistory     InstrumentStatusHistory[]
+  identifiers       InstrumentIdentifier[]
+  plateStockHistory PlateStockHistory[]
+  lhbStocks         LhbStock[]
+  lhbSeats          LhbSeat[]
+  factorValues      FactorValue[]
+  backtestOrders    BacktestOrder[]
+  backtestTrades    BacktestTrade[]
+  backtestPositions BacktestPosition[]
+  backtestHoldings  BacktestHoldingDaily[]
 
   @@map("stock_dict")
 }
@@ -214,12 +242,14 @@ model NewsStock {
 
 // 板块（行业/题材；code = 源前缀:原始id，如 xgb:886001、qq:pt0124）
 model Plate {
-  code      String       @id @db.VarChar(40)
-  name      String       @db.VarChar(100)
-  kind      String       @db.VarChar(10) // industry / concept
-  source    String       @db.VarChar(10) // xgb / qq
-  updatedAt DateTime     @updatedAt @map("updated_at") @db.Timestamp(0)
-  stocks    PlateStock[]
+  code         String              @id @db.VarChar(40)
+  name         String              @db.VarChar(100)
+  kind         String              @db.VarChar(10) // industry / concept
+  source       String              @db.VarChar(10) // xgb / qq
+  updatedAt    DateTime            @updatedAt @map("updated_at") @db.Timestamp(0)
+  stocks       PlateStock[]
+  sectorFlows  SectorFlow[]
+  stockHistory PlateStockHistory[]
 
   @@map("plate")
 }
@@ -291,13 +321,14 @@ model CronJob {
 
 // 定时任务运行记录
 model CronRun {
-  id         Int       @id @default(autoincrement())
-  jobId      String    @map("job_id") @db.VarChar(50)
-  trigger    String    @db.VarChar(10) // auto / manual
-  status     String    @db.VarChar(10) // running / success / failed
-  message    String?   @db.Text
-  startedAt  DateTime  @default(now()) @map("started_at") @db.Timestamp(0)
-  finishedAt DateTime? @map("finished_at") @db.Timestamp(0)
+  id            Int            @id @default(autoincrement())
+  jobId         String         @map("job_id") @db.VarChar(50)
+  trigger       String         @db.VarChar(10) // auto / manual
+  status        String         @db.VarChar(10) // running / success / failed
+  message       String?        @db.Text
+  startedAt     DateTime       @default(now()) @map("started_at") @db.Timestamp(0)
+  finishedAt    DateTime?      @map("finished_at") @db.Timestamp(0)
+  ingestionRuns IngestionRun[]
 
   @@index([jobId, startedAt])
   @@map("cron_run")
@@ -305,38 +336,44 @@ model CronRun {
 
 // 龙虎榜个股上榜记录（每日收盘后同步；当日覆盖式写入，故无唯一约束）
 model LhbStock {
-  id         Int      @id @default(autoincrement())
-  code       String   @db.VarChar(10)
-  name       String   @db.VarChar(20)
-  market     String   @db.VarChar(4) // sh / sz / bj
-  date       DateTime @db.Date
-  closePrice Float    @map("close_price")
-  changePct  Float    @map("change_pct")
+  id         Int       @id @default(autoincrement())
+  code       String    @db.VarChar(10)
+  name       String    @db.VarChar(20)
+  market     String    @db.VarChar(4) // sh / sz / bj
+  date       DateTime  @db.Date
+  closePrice Float     @map("close_price")
+  changePct  Float     @map("change_pct")
   amount     Float // 当日总成交额（元）
-  reason     String   @db.VarChar(200) // 上榜原因
-  changeType String   @map("change_type") @db.VarChar(30)
-  tradeId    String   @map("trade_id") @db.VarChar(20) // 关联席位明细
-  buyAmt     Float    @map("buy_amt")
-  sellAmt    Float    @map("sell_amt")
-  netAmt     Float    @map("net_amt") // 龙虎榜净买入
+  reason     String    @db.VarChar(200) // 上榜原因
+  changeType String    @map("change_type") @db.VarChar(30)
+  tradeId    String    @map("trade_id") @db.VarChar(20) // 关联席位明细
+  buyAmt     Float     @map("buy_amt")
+  sellAmt    Float     @map("sell_amt")
+  netAmt     Float     @map("net_amt") // 龙虎榜净买入
+  stockCode  String    @map("stock_code") @db.VarChar(20)
+  stock      StockDict @relation(fields: [stockCode], references: [code])
 
+  @@unique([stockCode, date, tradeId])
   @@index([date, market])
   @@map("lhb_stock")
 }
 
 // 龙虎榜席位明细（买入前五 / 卖出前五）
 model LhbSeat {
-  id        Int      @id @default(autoincrement())
-  code      String   @db.VarChar(10)
-  date      DateTime @db.Date
-  tradeId   String   @map("trade_id") @db.VarChar(20)
-  direction String   @db.VarChar(4) // buy / sell
+  id        Int       @id @default(autoincrement())
+  code      String    @db.VarChar(10)
+  date      DateTime  @db.Date
+  tradeId   String    @map("trade_id") @db.VarChar(20)
+  direction String    @db.VarChar(4) // buy / sell
   rank      Int // 1-5
-  deptName  String   @map("dept_name") @db.VarChar(100)
+  deptName  String    @map("dept_name") @db.VarChar(100)
   buy       Float
   sell      Float
   net       Float
+  stockCode String    @map("stock_code") @db.VarChar(20)
+  stock     StockDict @relation(fields: [stockCode], references: [code])
 
+  @@unique([stockCode, date, tradeId, direction, rank])
   @@index([code, date])
   @@index([date])
   @@map("lhb_seat")
@@ -392,4 +429,821 @@ model PlateCache {
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamp(0)
 
   @@map("plate_cache")
+}
+
+model TradingCalendar {
+  exchange   String   @db.VarChar(10)
+  date       DateTime @db.Date
+  isOpen     Boolean  @map("is_open")
+  phasesJson Json?    @map("phases_json")
+  source     String   @db.VarChar(40)
+  version    Int      @default(1)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(0)
+
+  @@id([exchange, date])
+  @@index([date, isOpen])
+  @@map("trading_calendar")
+}
+
+model InstrumentStatusHistory {
+  id        String    @id @default(uuid())
+  stockCode String    @map("stock_code") @db.VarChar(20)
+  status    String    @db.VarChar(20)
+  validFrom DateTime  @map("valid_from") @db.Date
+  validTo   DateTime? @map("valid_to") @db.Date
+  source    String    @db.VarChar(40)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(0)
+  stock     StockDict @relation(fields: [stockCode], references: [code])
+
+  @@unique([stockCode, validFrom, status])
+  @@index([stockCode, validTo])
+  @@map("instrument_status_history")
+}
+
+model InstrumentIdentifier {
+  id           String    @id @default(uuid())
+  stockCode    String    @map("stock_code") @db.VarChar(20)
+  source       String    @db.VarChar(40)
+  market       String    @db.VarChar(10)
+  externalCode String    @map("external_code") @db.VarChar(40)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(0)
+  stock        StockDict @relation(fields: [stockCode], references: [code])
+
+  @@unique([source, market, externalCode])
+  @@index([stockCode])
+  @@map("instrument_identifier")
+}
+
+model CorporateAction {
+  id          String    @id @default(uuid())
+  stockCode   String    @map("stock_code") @db.VarChar(20)
+  externalId  String    @map("external_id") @db.VarChar(100)
+  exDate      DateTime  @map("ex_date") @db.Date
+  actionType  String    @map("action_type") @db.VarChar(30)
+  payload     Json
+  announcedAt DateTime? @map("announced_at") @db.Timestamptz(0)
+  source      String    @db.VarChar(40)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(0)
+  stock       StockDict @relation(fields: [stockCode], references: [code])
+
+  @@unique([source, externalId])
+  @@index([stockCode, exDate])
+  @@map("corporate_action")
+}
+
+model IngestionRun {
+  id            String             @id @default(uuid())
+  cronRunId     Int?               @map("cron_run_id")
+  source        String             @db.VarChar(40)
+  dataset       String             @db.VarChar(60)
+  parameters    Json?
+  cursorBefore  Json?              @map("cursor_before")
+  cursorAfter   Json?              @map("cursor_after")
+  requestCount  Int                @default(0) @map("request_count")
+  rowsRead      Int                @default(0) @map("rows_read")
+  rowsWritten   Int                @default(0) @map("rows_written")
+  rowsRejected  Int                @default(0) @map("rows_rejected")
+  status        String             @db.VarChar(10)
+  message       String?            @db.Text
+  startedAt     DateTime           @default(now()) @map("started_at") @db.Timestamptz(0)
+  finishedAt    DateTime?          @map("finished_at") @db.Timestamptz(0)
+  cronRun       CronRun?           @relation(fields: [cronRunId], references: [id])
+  rawPayloads   RawPayload[]
+  qualityIssues DataQualityIssue[]
+
+  @@index([source, dataset, startedAt])
+  @@map("ingestion_run")
+}
+
+model IngestionCursor {
+  source       String   @db.VarChar(40)
+  dataset      String   @db.VarChar(60)
+  partitionKey String   @default("*") @map("partition_key") @db.VarChar(60)
+  cursor       Json
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(0)
+
+  @@id([source, dataset, partitionKey])
+  @@map("ingestion_cursor")
+}
+
+model RawPayload {
+  id                String        @id @default(uuid())
+  runId             String?       @map("run_id")
+  source            String        @db.VarChar(40)
+  dataset           String        @db.VarChar(60)
+  externalId        String?       @map("external_id") @db.VarChar(100)
+  payloadHash       String        @map("payload_hash") @db.VarChar(64)
+  payload           Json?
+  storageUri        String?       @map("storage_uri") @db.VarChar(500)
+  schemaVersion     String        @map("schema_version") @db.VarChar(20)
+  sourcePublishedAt DateTime?     @map("source_published_at") @db.Timestamptz(0)
+  ingestedAt        DateTime      @default(now()) @map("ingested_at") @db.Timestamptz(0)
+  run               IngestionRun? @relation(fields: [runId], references: [id])
+
+  @@unique([source, dataset, payloadHash])
+  @@index([dataset, externalId])
+  @@map("raw_payload")
+}
+
+model DataQualityIssue {
+  id         String        @id @default(uuid())
+  runId      String?       @map("run_id")
+  ruleKey    String        @map("rule_key") @db.VarChar(60)
+  entityType String        @map("entity_type") @db.VarChar(30)
+  entityKey  String        @map("entity_key") @db.VarChar(100)
+  tradeDate  DateTime?     @map("trade_date") @db.Date
+  severity   String        @db.VarChar(10)
+  detail     Json
+  status     String        @default("open") @db.VarChar(15)
+  createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz(0)
+  resolvedAt DateTime?     @map("resolved_at") @db.Timestamptz(0)
+  run        IngestionRun? @relation(fields: [runId], references: [id])
+
+  @@index([ruleKey, status, createdAt])
+  @@index([entityType, entityKey, tradeDate])
+  @@map("data_quality_issue")
+}
+
+model DailyBar {
+  id           BigInt    @id @default(autoincrement()) @db.BigInt
+  stockCode    String    @map("stock_code") @db.VarChar(20)
+  date         DateTime  @db.Date
+  open         Float?
+  close        Float?
+  prevClose    Float?    @map("prev_close")
+  high         Float?
+  low          Float?
+  changePct    Float?    @map("change_pct")
+  volumeShares BigInt?   @map("volume_shares") @db.BigInt
+  amountCny    Decimal?  @map("amount_cny") @db.Decimal(24, 4)
+  turnover     Float?
+  source       String    @db.VarChar(40)
+  revision     Int       @default(0)
+  isFinal      Boolean   @default(false) @map("is_final")
+  ingestedAt   DateTime  @default(now()) @map("ingested_at") @db.Timestamptz(0)
+  stock        StockDict @relation(fields: [stockCode], references: [code])
+
+  @@unique([stockCode, date])
+  @@index([date, isFinal])
+  @@map("daily_bar")
+}
+
+model AdjustmentFactor {
+  stockCode String    @map("stock_code") @db.VarChar(20)
+  date      DateTime  @db.Date
+  factor    Decimal   @db.Decimal(24, 10)
+  source    String    @db.VarChar(40)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(0)
+  stock     StockDict @relation(fields: [stockCode], references: [code])
+
+  @@id([stockCode, date])
+  @@index([date])
+  @@map("adjustment_factor")
+}
+
+model QuoteSnapshot {
+  id            BigInt    @id @default(autoincrement()) @db.BigInt
+  stockCode     String    @map("stock_code") @db.VarChar(20)
+  quoteTime     DateTime  @map("quote_time") @db.Timestamptz(0)
+  source        String    @db.VarChar(40)
+  last          Float?
+  open          Float?
+  high          Float?
+  low           Float?
+  prevClose     Float?    @map("prev_close")
+  volumeShares  BigInt?   @map("volume_shares") @db.BigInt
+  amountCny     Decimal?  @map("amount_cny") @db.Decimal(24, 4)
+  orderbookJson Json?     @map("orderbook_json")
+  ingestedAt    DateTime  @default(now()) @map("ingested_at") @db.Timestamptz(0)
+  stock         StockDict @relation(fields: [stockCode], references: [code])
+
+  @@unique([stockCode, quoteTime, source])
+  @@index([quoteTime])
+  @@index([stockCode, quoteTime])
+  @@map("quote_snapshot")
+}
+
+model Bar1m {
+  id           BigInt    @id @default(autoincrement()) @db.BigInt
+  stockCode    String    @map("stock_code") @db.VarChar(20)
+  barTime      DateTime  @map("bar_time") @db.Timestamptz(0)
+  open         Float
+  high         Float
+  low          Float
+  close        Float
+  volumeShares BigInt    @default(0) @map("volume_shares") @db.BigInt
+  amountCny    Decimal   @default(0) @map("amount_cny") @db.Decimal(24, 4)
+  source       String    @db.VarChar(40)
+  isFinal      Boolean   @default(false) @map("is_final")
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(0)
+  stock        StockDict @relation(fields: [stockCode], references: [code])
+
+  @@unique([stockCode, barTime])
+  @@index([barTime, isFinal])
+  @@map("bar_1m")
+}
+
+model ValuationDaily {
+  stockCode      String    @map("stock_code") @db.VarChar(20)
+  date           DateTime  @db.Date
+  peTtm          Float?    @map("pe_ttm")
+  peDynamic      Float?    @map("pe_dynamic")
+  pb             Float?
+  totalShares    Decimal?  @map("total_shares") @db.Decimal(24, 4)
+  floatShares    Decimal?  @map("float_shares") @db.Decimal(24, 4)
+  totalMarketCap Decimal?  @map("total_market_cap") @db.Decimal(24, 4)
+  floatMarketCap Decimal?  @map("float_market_cap") @db.Decimal(24, 4)
+  source         String    @db.VarChar(40)
+  ingestedAt     DateTime  @default(now()) @map("ingested_at") @db.Timestamptz(0)
+  stock          StockDict @relation(fields: [stockCode], references: [code])
+
+  @@id([stockCode, date])
+  @@index([date])
+  @@map("valuation_daily")
+}
+
+model FundFlow {
+  id            BigInt    @id @default(autoincrement()) @db.BigInt
+  stockCode     String    @map("stock_code") @db.VarChar(20)
+  period        String    @db.VarChar(10)
+  flowTime      DateTime  @map("flow_time") @db.Timestamptz(0)
+  mainNet       Decimal?  @map("main_net") @db.Decimal(24, 4)
+  superLargeNet Decimal?  @map("super_large_net") @db.Decimal(24, 4)
+  largeNet      Decimal?  @map("large_net") @db.Decimal(24, 4)
+  mediumNet     Decimal?  @map("medium_net") @db.Decimal(24, 4)
+  smallNet      Decimal?  @map("small_net") @db.Decimal(24, 4)
+  source        String    @db.VarChar(40)
+  ingestedAt    DateTime  @default(now()) @map("ingested_at") @db.Timestamptz(0)
+  stock         StockDict @relation(fields: [stockCode], references: [code])
+
+  @@unique([stockCode, period, flowTime])
+  @@index([flowTime, period])
+  @@map("fund_flow")
+}
+
+model SectorFlow {
+  plateCode  String   @map("plate_code") @db.VarChar(40)
+  period     String   @db.VarChar(10)
+  flowTime   DateTime @map("flow_time") @db.Timestamptz(0)
+  changePct  Float?   @map("change_pct")
+  amount     Decimal? @db.Decimal(24, 4)
+  mainNet    Decimal? @map("main_net") @db.Decimal(24, 4)
+  source     String   @db.VarChar(40)
+  ingestedAt DateTime @default(now()) @map("ingested_at") @db.Timestamptz(0)
+  plate      Plate    @relation(fields: [plateCode], references: [code], onDelete: Cascade)
+
+  @@id([plateCode, period, flowTime])
+  @@index([flowTime])
+  @@map("sector_flow")
+}
+
+model LimitPoolEvent {
+  id          BigInt    @id @default(autoincrement()) @db.BigInt
+  stockCode   String    @map("stock_code") @db.VarChar(20)
+  eventTime   DateTime  @map("event_time") @db.Timestamptz(0)
+  eventType   String    @map("event_type") @db.VarChar(20)
+  limitPrice  Float?    @map("limit_price")
+  firstSealAt DateTime? @map("first_seal_at") @db.Timestamptz(0)
+  lastSealAt  DateTime? @map("last_seal_at") @db.Timestamptz(0)
+  openCount   Int?      @map("open_count")
+  streakDays  Int?      @map("streak_days")
+  reason      String?   @db.VarChar(255)
+  payload     Json?
+  source      String    @db.VarChar(40)
+  ingestedAt  DateTime  @default(now()) @map("ingested_at") @db.Timestamptz(0)
+  stock       StockDict @relation(fields: [stockCode], references: [code])
+
+  @@unique([stockCode, eventTime, eventType])
+  @@index([eventTime, eventType])
+  @@map("limit_pool_event")
+}
+
+model LimitPoolDaily {
+  stockCode   String    @map("stock_code") @db.VarChar(20)
+  date        DateTime  @db.Date
+  kind        String    @db.VarChar(20)
+  limitPrice  Float?    @map("limit_price")
+  firstSealAt DateTime? @map("first_seal_at") @db.Timestamptz(0)
+  lastSealAt  DateTime? @map("last_seal_at") @db.Timestamptz(0)
+  openCount   Int?      @map("open_count")
+  streakDays  Int?      @map("streak_days")
+  reason      String?   @db.VarChar(255)
+  source      String    @db.VarChar(40)
+  ingestedAt  DateTime  @default(now()) @map("ingested_at") @db.Timestamptz(0)
+  stock       StockDict @relation(fields: [stockCode], references: [code])
+
+  @@id([stockCode, date, kind])
+  @@index([date, kind])
+  @@map("limit_pool_daily")
+}
+
+model SeatDict {
+  code       String           @id @db.VarChar(64)
+  name       String           @db.VarChar(150)
+  isHotMoney Boolean          @default(false) @map("is_hot_money")
+  tags       Json?
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(0)
+  updatedAt  DateTime         @updatedAt @map("updated_at") @db.Timestamptz(0)
+  aliases    SeatAlias[]
+  playerDays LhbPlayerDaily[]
+
+  @@map("seat_dict")
+}
+
+model SeatAlias {
+  id        String   @id @default(uuid())
+  seatCode  String   @map("seat_code") @db.VarChar(64)
+  alias     String   @unique @db.VarChar(150)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(0)
+  seat      SeatDict @relation(fields: [seatCode], references: [code], onDelete: Cascade)
+
+  @@index([seatCode])
+  @@map("seat_alias")
+}
+
+model LhbPlayerDaily {
+  seatCode       String   @map("seat_code") @db.VarChar(64)
+  date           DateTime @db.Date
+  appearances    Int      @default(0)
+  buyAmt         Decimal  @default(0) @map("buy_amt") @db.Decimal(24, 4)
+  sellAmt        Decimal  @default(0) @map("sell_amt") @db.Decimal(24, 4)
+  netAmt         Decimal  @default(0) @map("net_amt") @db.Decimal(24, 4)
+  winRate        Float?   @map("win_rate")
+  windowDays     Int      @default(20) @map("window_days")
+  formulaVersion String   @default("v1") @map("formula_version") @db.VarChar(20)
+  seat           SeatDict @relation(fields: [seatCode], references: [code], onDelete: Cascade)
+
+  @@id([seatCode, date, windowDays])
+  @@index([date])
+  @@map("lhb_player_daily")
+}
+
+model MarketEmotionDaily {
+  date            DateTime @id @db.Date
+  advancing       Int      @default(0)
+  declining       Int      @default(0)
+  unchanged       Int      @default(0)
+  limitUp         Int      @default(0) @map("limit_up")
+  limitDown       Int      @default(0) @map("limit_down")
+  brokenLimit     Int      @default(0) @map("broken_limit")
+  maxStreak       Int      @default(0) @map("max_streak")
+  totalAmount     Decimal? @map("total_amount") @db.Decimal(26, 4)
+  medianChangePct Float?   @map("median_change_pct")
+  score           Float?
+  formulaVersion  String   @default("v1") @map("formula_version") @db.VarChar(20)
+  inputWatermark  String   @map("input_watermark") @db.VarChar(100)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(0)
+
+  @@index([createdAt])
+  @@map("market_emotion_daily")
+}
+
+model FinancialReport {
+  id           String          @id @default(uuid())
+  stockCode    String          @map("stock_code") @db.VarChar(20)
+  reportPeriod DateTime        @map("report_period") @db.Date
+  announcedAt  DateTime        @map("announced_at") @db.Timestamptz(0)
+  reportType   String          @map("report_type") @db.VarChar(30)
+  revision     Int             @default(0)
+  source       String          @db.VarChar(40)
+  currency     String          @default("CNY") @db.VarChar(10)
+  rawHash      String?         @map("raw_hash") @db.VarChar(64)
+  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(0)
+  stock        StockDict       @relation(fields: [stockCode], references: [code])
+  facts        FinancialFact[]
+
+  @@unique([stockCode, reportPeriod, reportType, revision, source])
+  @@index([stockCode, announcedAt])
+  @@map("financial_report")
+}
+
+model FinancialFact {
+  id        BigInt          @id @default(autoincrement()) @db.BigInt
+  reportId  String          @map("report_id")
+  statement String          @db.VarChar(20)
+  metric    String          @db.VarChar(80)
+  value     Decimal         @db.Decimal(30, 6)
+  unit      String          @default("CNY") @db.VarChar(20)
+  scope     String          @default("consolidated") @db.VarChar(30)
+  report    FinancialReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@unique([reportId, statement, metric, scope])
+  @@index([metric, statement])
+  @@map("financial_fact")
+}
+
+model Announcement {
+  id          Int                 @id @default(autoincrement())
+  source      String              @db.VarChar(40)
+  externalId  String              @map("external_id") @db.VarChar(100)
+  title       String              @db.VarChar(500)
+  url         String              @db.VarChar(500)
+  content     String?             @db.Text
+  payloadHash String              @map("payload_hash") @db.VarChar(64)
+  publishedAt DateTime            @map("published_at") @db.Timestamptz(0)
+  createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(0)
+  stocks      AnnouncementStock[]
+
+  @@unique([source, externalId])
+  @@index([publishedAt])
+  @@map("announcement")
+}
+
+model AnnouncementStock {
+  id             Int          @id @default(autoincrement())
+  announcementId Int          @map("announcement_id")
+  stockCode      String       @map("stock_code") @db.VarChar(20)
+  announcement   Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  stock          StockDict    @relation(fields: [stockCode], references: [code])
+
+  @@unique([announcementId, stockCode])
+  @@index([stockCode])
+  @@map("announcement_stock")
+}
+
+model SearchResult {
+  id         BigInt   @id @default(autoincrement()) @db.BigInt
+  provider   String   @db.VarChar(40)
+  query      String   @db.VarChar(500)
+  resultHash String   @map("result_hash") @db.VarChar(64)
+  url        String   @db.VarChar(1000)
+  title      String?  @db.VarChar(500)
+  snippet    String?  @db.Text
+  rank       Int?
+  searchedAt DateTime @map("searched_at") @db.Timestamptz(0)
+
+  @@unique([provider, resultHash])
+  @@index([query, searchedAt])
+  @@map("search_result")
+}
+
+model AiQueryLog {
+  id               String   @id @default(uuid())
+  provider         String   @db.VarChar(40)
+  query            String   @db.Text
+  normalizedParams Json?    @map("normalized_params")
+  response         Json?
+  quotaUsed        Int?     @map("quota_used")
+  latencyMs        Int?     @map("latency_ms")
+  status           String   @db.VarChar(15)
+  error            String?  @db.Text
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(0)
+
+  @@index([provider, createdAt])
+  @@map("ai_query_log")
+}
+
+model StrategyCandidate {
+  id              String    @id @default(uuid())
+  userId          String    @map("user_id")
+  stockCode       String    @map("stock_code") @db.VarChar(20)
+  strategyKey     String    @map("strategy_key") @db.VarChar(60)
+  strategyVersion String    @map("strategy_version") @db.VarChar(20)
+  score           Float?
+  detail          Json?
+  generatedAt     DateTime  @default(now()) @map("generated_at") @db.Timestamptz(0)
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  stock           StockDict @relation(fields: [stockCode], references: [code])
+
+  @@index([userId, strategyKey, generatedAt])
+  @@index([stockCode, generatedAt])
+  @@map("strategy_candidate")
+}
+
+model PlateStockHistory {
+  id        BigInt    @id @default(autoincrement()) @db.BigInt
+  plateCode String    @map("plate_code") @db.VarChar(40)
+  stockCode String    @map("stock_code") @db.VarChar(20)
+  validFrom DateTime  @map("valid_from") @db.Date
+  validTo   DateTime? @map("valid_to") @db.Date
+  source    String    @db.VarChar(40)
+  plate     Plate     @relation(fields: [plateCode], references: [code], onDelete: Cascade)
+  stock     StockDict @relation(fields: [stockCode], references: [code])
+
+  @@unique([plateCode, stockCode, validFrom])
+  @@index([stockCode, validTo])
+  @@map("plate_stock_history")
+}
+
+
+// 因子定义：ownerKey='*' 为全局内置只读版本；自定义定义按 ownerId 隔离，修改表达式必须新建版本
+model FactorDefinition {
+  id            String               @id @default(uuid())
+  ownerId       String?              @map("user_id")
+  ownerKey      String               @map("owner_key") @db.VarChar(64)
+  key           String               @db.VarChar(80)
+  version       Int
+  name          String               @db.VarChar(120)
+  category      String               @db.VarChar(40)
+  description   String?              @db.Text
+  expression    Json
+  dependencies  Json
+  dailyUniverse Json?                @map("daily_universe")
+  status        String               @default("active") @db.VarChar(15)
+  createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamptz(0)
+  updatedAt     DateTime             @updatedAt @map("updated_at") @db.Timestamptz(0)
+  owner         User?                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  runs          FactorRun[]
+  values        FactorValue[]
+  analysisRuns  FactorAnalysisRun[]
+
+  @@unique([ownerKey, key, version])
+  @@index([ownerId, status, key])
+  @@map("factor_definition")
+}
+
+model FactorRun {
+  id               String              @id @default(uuid())
+  factorVersionId  String              @map("factor_version_id")
+  ownerId          String?             @map("user_id")
+  trigger          String              @db.VarChar(15)
+  universe         Json
+  universeSnapshot Json                @map("universe_snapshot")
+  fromDate         DateTime            @map("from_date") @db.Date
+  toDate           DateTime            @map("to_date") @db.Date
+  inputManifest    Json?               @map("input_manifest")
+  inputWatermark   String?             @map("input_watermark") @db.VarChar(64)
+  status           String              @default("queued") @db.VarChar(20)
+  progress         Int                 @default(0)
+  rowCount         Int                 @default(0) @map("row_count")
+  error            String?             @db.Text
+  durationMs       Int?                @map("duration_ms")
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz(0)
+  startedAt        DateTime?           @map("started_at") @db.Timestamptz(0)
+  finishedAt       DateTime?           @map("finished_at") @db.Timestamptz(0)
+  factorVersion    FactorDefinition    @relation(fields: [factorVersionId], references: [id])
+  owner            User?               @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  analysisRuns     FactorAnalysisRun[]
+
+  @@index([ownerId, createdAt])
+  @@index([factorVersionId, inputWatermark])
+  @@index([status, createdAt])
+  @@map("factor_run")
+}
+
+model FactorValue {
+  id              BigInt           @id @default(autoincrement()) @db.BigInt
+  factorVersionId String           @map("factor_version_id")
+  stockCode       String           @map("stock_code") @db.VarChar(20)
+  date            DateTime         @db.Date
+  value           Float?
+  nullReason      String?          @map("null_reason") @db.VarChar(120)
+  inputWatermark  String           @map("input_watermark") @db.VarChar(64)
+  calculatedAt    DateTime         @default(now()) @map("calculated_at") @db.Timestamptz(0)
+  factorVersion   FactorDefinition @relation(fields: [factorVersionId], references: [id])
+  stock           StockDict        @relation(fields: [stockCode], references: [code])
+
+  @@unique([factorVersionId, stockCode, date, inputWatermark])
+  @@index([factorVersionId, inputWatermark, date])
+  @@index([stockCode, date])
+  @@map("factor_value")
+}
+
+model FactorAnalysisRun {
+  id              String               @id @default(uuid())
+  factorRunId     String               @map("factor_run_id")
+  factorVersionId String               @map("factor_version_id")
+  ownerId         String               @map("user_id")
+  parameters      Json
+  inputWatermark  String               @map("input_watermark") @db.VarChar(64)
+  status          String               @default("queued") @db.VarChar(20)
+  summary         Json?
+  error           String?              @db.Text
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(0)
+  startedAt       DateTime?            @map("started_at") @db.Timestamptz(0)
+  finishedAt      DateTime?            @map("finished_at") @db.Timestamptz(0)
+  factorRun       FactorRun            @relation(fields: [factorRunId], references: [id])
+  factorVersion   FactorDefinition     @relation(fields: [factorVersionId], references: [id])
+  owner           User                 @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  points          FactorAnalysisPoint[]
+
+  @@index([ownerId, createdAt])
+  @@map("factor_analysis_run")
+}
+
+model FactorAnalysisPoint {
+  id             BigInt            @id @default(autoincrement()) @db.BigInt
+  analysisRunId  String            @map("analysis_run_id")
+  date           DateTime          @db.Date
+  forwardDate    DateTime          @map("forward_date") @db.Date
+  ic             Float?
+  rankIc         Float?            @map("rank_ic")
+  groupReturns   Json              @map("group_returns")
+  groupTurnovers Json              @map("group_turnovers")
+  sampleSize     Int               @map("sample_size")
+  analysisRun    FactorAnalysisRun @relation(fields: [analysisRunId], references: [id], onDelete: Cascade)
+
+  @@unique([analysisRunId, date])
+  @@map("factor_analysis_point")
+}
+
+model StrategyDefinition {
+  id            String        @id @default(uuid())
+  ownerId       String?       @map("user_id")
+  ownerKey      String        @map("owner_key") @db.VarChar(64)
+  key           String        @db.VarChar(80)
+  version       Int
+  name          String        @db.VarChar(120)
+  description   String?       @db.Text
+  config        Json
+  status        String        @default("active") @db.VarChar(15)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(0)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(0)
+  owner         User?         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  backtestRuns  BacktestRun[]
+
+  @@unique([ownerKey, key, version])
+  @@index([ownerId, status, key])
+  @@map("strategy_definition")
+}
+
+model BacktestRun {
+  id                String             @id @default(uuid())
+  ownerId           String             @map("user_id")
+  strategyVersionId String             @map("strategy_version_id")
+  strategySnapshot  Json               @map("strategy_snapshot")
+  universeSnapshot  Json               @map("universe_snapshot")
+  fromDate          DateTime           @map("from_date") @db.Date
+  toDate            DateTime           @map("to_date") @db.Date
+  benchmarkCode     String?            @map("benchmark_code") @db.VarChar(20)
+  initialCapital    Decimal            @map("initial_capital") @db.Decimal(30, 6)
+  costConfig        Json               @map("cost_config")
+  inputManifest     Json?              @map("input_manifest")
+  inputWatermark    String?            @map("input_watermark") @db.VarChar(64)
+  factorWatermarks  Json?              @map("factor_watermarks")
+  engineVersion     String             @map("engine_version") @db.VarChar(30)
+  status            String             @default("queued") @db.VarChar(24)
+  progress          Int                @default(0)
+  qualityWarnings   Json?              @map("quality_warnings")
+  error             String?            @db.Text
+  cancelRequestedAt DateTime?          @map("cancel_requested_at") @db.Timestamptz(0)
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(0)
+  startedAt         DateTime?          @map("started_at") @db.Timestamptz(0)
+  finishedAt        DateTime?          @map("finished_at") @db.Timestamptz(0)
+  owner             User               @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  strategyVersion   StrategyDefinition @relation(fields: [strategyVersionId], references: [id])
+  orders            BacktestOrder[]
+  trades            BacktestTrade[]
+  positions         BacktestPosition[]
+  holdings          BacktestHoldingDaily[]
+  dailyMetrics      BacktestDailyMetric[]
+  logs              BacktestLog[]
+  summary           BacktestSummary?
+
+  @@index([ownerId, createdAt])
+  @@index([status, createdAt])
+  @@map("backtest_run")
+}
+
+model BacktestOrder {
+  id               String          @id @default(uuid())
+  runId            String          @map("run_id")
+  ownerId          String          @map("user_id")
+  stockCode        String          @map("stock_code") @db.VarChar(20)
+  signalDate       DateTime        @map("signal_date") @db.Date
+  executionDate    DateTime        @map("execution_date") @db.Date
+  side             String          @db.VarChar(4)
+  quantity         Int
+  status           String          @default("queued") @db.VarChar(15)
+  reason           String          @db.VarChar(80)
+  rejectionReason  String?         @map("rejection_reason") @db.VarChar(200)
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(0)
+  executedAt       DateTime?       @map("executed_at") @db.Timestamptz(0)
+  run              BacktestRun     @relation(fields: [runId], references: [id], onDelete: Cascade)
+  stock            StockDict       @relation(fields: [stockCode], references: [code])
+  trade            BacktestTrade?
+
+  @@index([runId, executionDate, status])
+  @@index([ownerId, createdAt])
+  @@map("backtest_order")
+}
+
+model BacktestTrade {
+  id              String          @id @default(uuid())
+  runId           String          @map("run_id")
+  ownerId         String          @map("user_id")
+  orderId         String?         @unique @map("order_id")
+  stockCode       String          @map("stock_code") @db.VarChar(20)
+  signalDate      DateTime        @map("signal_date") @db.Date
+  tradeDate       DateTime        @map("trade_date") @db.Date
+  tradedAt        DateTime        @map("traded_at") @db.Timestamptz(0)
+  side            String          @db.VarChar(4)
+  quantity        Int
+  rawOpenPrice    Decimal         @map("raw_open_price") @db.Decimal(24, 6)
+  executedPrice   Decimal         @map("executed_price") @db.Decimal(24, 6)
+  grossAmount     Decimal         @map("gross_amount") @db.Decimal(30, 6)
+  commission      Decimal         @db.Decimal(30, 6)
+  stampDuty       Decimal         @default(0) @map("stamp_duty") @db.Decimal(30, 6)
+  totalFee        Decimal         @map("total_fee") @db.Decimal(30, 6)
+  reason          String          @db.VarChar(80)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(0)
+  run             BacktestRun     @relation(fields: [runId], references: [id], onDelete: Cascade)
+  order           BacktestOrder?  @relation(fields: [orderId], references: [id])
+  stock           StockDict       @relation(fields: [stockCode], references: [code])
+
+  @@index([runId, tradeDate])
+  @@index([ownerId, createdAt])
+  @@map("backtest_trade")
+}
+
+model BacktestPosition {
+  id           String       @id @default(uuid())
+  runId        String       @map("run_id")
+  ownerId      String       @map("user_id")
+  stockCode    String       @map("stock_code") @db.VarChar(20)
+  sequence     Int
+  status       String       @default("open") @db.VarChar(10)
+  openedAt     DateTime     @map("opened_at") @db.Date
+  closedAt     DateTime?    @map("closed_at") @db.Date
+  quantity     Int
+  costCny      Decimal      @map("cost_cny") @db.Decimal(30, 6)
+  realizedPnl  Decimal      @default(0) @map("realized_pnl") @db.Decimal(30, 6)
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(0)
+  updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(0)
+  run          BacktestRun  @relation(fields: [runId], references: [id], onDelete: Cascade)
+  stock        StockDict    @relation(fields: [stockCode], references: [code])
+
+  @@unique([runId, stockCode, sequence])
+  @@index([runId, status])
+  @@index([ownerId, createdAt])
+  @@map("backtest_position")
+}
+
+model BacktestHoldingDaily {
+  id             BigInt       @id @default(autoincrement()) @db.BigInt
+  runId          String       @map("run_id")
+  ownerId        String       @map("user_id")
+  stockCode      String       @map("stock_code") @db.VarChar(20)
+  date           DateTime     @db.Date
+  quantity       Int
+  averageCost    Decimal      @map("average_cost") @db.Decimal(24, 6)
+  closePrice     Decimal      @map("close_price") @db.Decimal(24, 6)
+  marketValue    Decimal      @map("market_value") @db.Decimal(30, 6)
+  unrealizedPnl  Decimal      @map("unrealized_pnl") @db.Decimal(30, 6)
+  run            BacktestRun  @relation(fields: [runId], references: [id], onDelete: Cascade)
+  stock          StockDict    @relation(fields: [stockCode], references: [code])
+
+  @@unique([runId, date, stockCode])
+  @@index([ownerId, date])
+  @@map("backtest_holding_daily")
+}
+
+model BacktestDailyMetric {
+  id              BigInt       @id @default(autoincrement()) @db.BigInt
+  runId           String       @map("run_id")
+  ownerId         String       @map("user_id")
+  date            DateTime     @db.Date
+  cash            Decimal      @db.Decimal(30, 6)
+  marketValue     Decimal      @map("market_value") @db.Decimal(30, 6)
+  equity          Decimal      @db.Decimal(30, 6)
+  realizedPnl     Decimal      @map("realized_pnl") @db.Decimal(30, 6)
+  unrealizedPnl   Decimal      @map("unrealized_pnl") @db.Decimal(30, 6)
+  exposure        Float
+  drawdown        Float
+  benchmarkValue  Decimal?     @map("benchmark_value") @db.Decimal(30, 6)
+  run             BacktestRun  @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, date])
+  @@index([ownerId, date])
+  @@map("backtest_daily_metric")
+}
+
+model BacktestSummary {
+  runId             String       @id @map("run_id")
+  ownerId           String       @map("user_id")
+  finalEquity       Decimal      @map("final_equity") @db.Decimal(30, 6)
+  totalReturn       Float?       @map("total_return")
+  annualizedReturn  Float?       @map("annualized_return")
+  maxDrawdown       Float?       @map("max_drawdown")
+  volatility        Float?
+  sharpe            Float?
+  winRate           Float?       @map("win_rate")
+  profitLossRatio   Float?       @map("profit_loss_ratio")
+  tradeCount        Int          @default(0) @map("trade_count")
+  turnover          Float?
+  benchmarkReturn   Float?       @map("benchmark_return")
+  excessReturn      Float?       @map("excess_return")
+  metrics           Json?
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(0)
+  run               BacktestRun  @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, createdAt])
+  @@map("backtest_summary")
+}
+
+model BacktestLog {
+  id         BigInt       @id @default(autoincrement()) @db.BigInt
+  runId      String       @map("run_id")
+  ownerId    String       @map("user_id")
+  tradeDate  DateTime?    @map("trade_date") @db.Date
+  level      String       @db.VarChar(10)
+  event      String       @db.VarChar(80)
+  message    String       @db.Text
+  detail     Json?
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(0)
+  run        BacktestRun  @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([runId, id])
+  @@index([ownerId, createdAt])
+  @@map("backtest_log")
 }

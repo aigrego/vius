@@ -1,19 +1,15 @@
-// 盘中快照任务：交易时段（北京时间 9:30-15:00）每 10 秒由 scheduler 触发
-// 只刷新关注股集合（股票池 ∪ 持仓中 ∪ 指数）的当日行，行情走实时多源（新浪/腾讯/东财）
-// 全市场日线由 sync-daily 每日 16:00 同步；其他股票的当日价走 trade-penetration 穿透式回源
-// 收盘后的正式日线由 sync-daily 覆盖，本任务只负责盘中「当日行」的刷新
+// 盘中快照任务：竞价与连续竞价时段（北京时间 9:15-15:00，午休跳过）每 10 秒由 scheduler 触发
+// 只刷新关注股集合（股票池 ∪ 持仓中 ∪ 指数）的当日兼容行，并追加 quote_snapshot 事件供 1 分钟聚合
+// 全市场原始日线由 daily-close 16:05 同步；其他股票的当日价走 trade-penetration 穿透式回源
+// 收盘后的正式原始日线由 sync-daily 写入 daily_bar，本任务只负责盘中快照与兼容表刷新
 
 import prisma from '@/lib/prisma';
 import { fetchRealtimeQuotes, type RealtimeQuote } from '@/lib/realtime';
 import { parseFullCode } from '@/lib/stock-code';
 import { getIndexDicts } from '@/model/StockDict';
 import { replaceSnapshots } from '@/model/StockTrade';
-
-// 北京时区当前分钟数（0-1439）
-const getBeijingMinutes = (): number => {
-  const now = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Shanghai' }));
-  return now.getHours() * 60 + now.getMinutes();
-};
+import { isMarketDataCollectionNow } from '@/lib/trading-calendar';
+import { saveQuoteSnapshots } from '@/model/Quote';
 
 // 实时行情 → replaceSnapshots 输入行。
 // realtime 的 close 字段语义是昨收 → prevClose；成交量单位不统一（sina=股，其他=手），sina 源 ÷100
@@ -30,7 +26,7 @@ const quoteToRow = (quote: RealtimeQuote, fullCode: string) => ({
 });
 
 // 关注股集合：股票池全部 ∪ 持仓中 ∪ 指数字典
-const getWatchedFullCodes = async (): Promise<string[]> => {
+export const getWatchedFullCodes = async (): Promise<string[]> => {
   const [watchRows, positionRows, indexDicts] = await Promise.all([
     prisma.watchlist.findMany({ select: { stockCode: true }, distinct: ['stockCode'] }),
     prisma.position.findMany({ where: { status: 'holding' }, select: { stockCode: true }, distinct: ['stockCode'] }),
@@ -47,9 +43,8 @@ const getWatchedFullCodes = async (): Promise<string[]> => {
 let running = false;
 
 export const syncSnapshot = async (): Promise<{ watched: number }> => {
-  // 仅交易时段执行（9:30-15:00 北京时间）
-  const minutes = getBeijingMinutes();
-  if (minutes < 9 * 60 + 30 || minutes > 15 * 60) {
+  // 竞价与连续竞价时段执行，节假日和午休由交易日历/交易阶段过滤
+  if (!(await isMarketDataCollectionNow())) {
     return { watched: 0 };
   }
   if (running) {
@@ -73,6 +68,26 @@ export const syncSnapshot = async (): Promise<{ watched: number }> => {
       return fullCode ? [quoteToRow(q, fullCode)] : [];
     });
     const watched = await replaceSnapshots(rows);
+    const quoteTime = new Date();
+    await saveQuoteSnapshots(quotes.flatMap(q => {
+      const fullCode = fullCodeByBare.get(q.code.toUpperCase());
+      if (!fullCode) return [];
+      const finite = (value: number) => Number.isFinite(value) ? value : null;
+      return [{
+        stockCode: fullCode,
+        quoteTime,
+        source: q.source,
+        last: finite(q.current),
+        open: finite(q.open),
+        high: finite(q.high),
+        low: finite(q.low),
+        prevClose: finite(q.close),
+        volumeShares: Number.isFinite(q.volume)
+          ? BigInt(Math.round(q.source === 'sina' ? q.volume : q.volume * 100))
+          : null,
+        amountCny: finite(q.amount)
+      }];
+    }));
     return { watched };
   } finally {
     running = false;

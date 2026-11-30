@@ -1,5 +1,9 @@
 import prisma from '@/lib/prisma';
 import type { StockTrade as StockTradeRow } from '@prisma/client';
+import { toUtcDate } from '@/lib/date';
+import { getAdjustmentFactors, getDailyBars } from '@/model/DailyBar';
+
+export { toUtcDate } from '@/lib/date';
 
 // 交易/日线输入结构（volume 单位为手；date 为 YYYY-MM-DD，缺省时由 upsert 的 date 参数统一指定）
 // 历史 K 线回补时 close 映射到 current；prevOpen/prevClose/amplitude 可空，写入方尽量带
@@ -21,9 +25,6 @@ export type TStockTradeInput = {
 
 const BATCH_SIZE = 500;
 
-// YYYY-MM-DD 转成 UTC 零点的 Date（对应 @db.Date 列）
-export const toUtcDate = (date: string): Date => new Date(`${date}T00:00:00.000Z`);
-
 // 北京时间的今日日期串（盘中快照以交易日归属）
 export const todayStr = (): string => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' });
 
@@ -35,7 +36,7 @@ const amplitudeOf = (high: number | null, low: number | null, prevClose: number 
 // 批量写入交易记录。
 // 注意：TiDB Cloud 跨洋访问 RTT 高（~150ms），逐条 upsert 极慢（5000 条 ≈ 十几分钟）。
 // 改为 createMany（每批 500 一个请求）：
-// - 快照场景（带 date 参数）：先 deleteMany 清掉当日旧数据再整批插入，等价于 upsert 且支持收盘后数据修正
+// - 快照场景（带 date 参数）：在一个事务内清掉当日旧数据并分批插入，失败整体回滚，支持收盘后修正
 // - 回补场景（bar 自带 date）：createMany skipDuplicates，靠 stockCode+date 唯一约束幂等
 export const upsertStockTrades = async (bars: TStockTradeInput[], date?: string): Promise<number> => {
   if (bars.length === 0) return 0;
@@ -60,13 +61,15 @@ export const upsertStockTrades = async (bars: TStockTradeInput[], date?: string)
 
   if (date) {
     const target = toUtcDate(date);
-    await prisma.stockTrade.deleteMany({ where: { date: target } });
-    for (let start = 0; start < bars.length; start += BATCH_SIZE) {
-      await prisma.stockTrade.createMany({
-        data: bars.slice(start, start + BATCH_SIZE).map(bar => mapRow(bar, target)),
-        skipDuplicates: true
-      });
-    }
+    await prisma.$transaction(async tx => {
+      await tx.stockTrade.deleteMany({ where: { date: target } });
+      for (let start = 0; start < bars.length; start += BATCH_SIZE) {
+        await tx.stockTrade.createMany({
+          data: bars.slice(start, start + BATCH_SIZE).map(bar => mapRow(bar, target)),
+          skipDuplicates: true
+        });
+      }
+    }, { timeout: 120_000, maxWait: 15_000 });
     return bars.length;
   }
 
@@ -127,32 +130,34 @@ export const replaceSnapshots = async (
     }
   }
 
-  await prisma.stockTrade.deleteMany({ where: { date: target, stockCode: { in: codes } } });
-  const now = new Date();
-  for (let start = 0; start < rows.length; start += BATCH_SIZE) {
-    await prisma.stockTrade.createMany({
-      data: rows.slice(start, start + BATCH_SIZE).map(r => {
-        const prevClose = r.prevClose ?? null;
-        return {
-          stockCode: r.stockCode,
-          date: target,
-          open: r.open ?? null,
-          current: r.current ?? null,
-          prevOpen: prevOpenMap.get(r.stockCode) ?? null,
-          prevClose,
-          high: r.high ?? null,
-          low: r.low ?? null,
-          changePct: r.changePct ?? null,
-          amplitude: amplitudeOf(r.high ?? null, r.low ?? null, prevClose),
-          volume: r.volume ?? null,
-          amount: r.amount ?? null,
-          turnover: r.turnover ?? null,
-          updatedAt: now
-        };
-      }),
-      skipDuplicates: true
-    });
-  }
+  await prisma.$transaction(async tx => {
+    await tx.stockTrade.deleteMany({ where: { date: target, stockCode: { in: codes } } });
+    const now = new Date();
+    for (let start = 0; start < rows.length; start += BATCH_SIZE) {
+      await tx.stockTrade.createMany({
+        data: rows.slice(start, start + BATCH_SIZE).map(r => {
+          const prevClose = r.prevClose ?? null;
+          return {
+            stockCode: r.stockCode,
+            date: target,
+            open: r.open ?? null,
+            current: r.current ?? null,
+            prevOpen: prevOpenMap.get(r.stockCode) ?? null,
+            prevClose,
+            high: r.high ?? null,
+            low: r.low ?? null,
+            changePct: r.changePct ?? null,
+            amplitude: amplitudeOf(r.high ?? null, r.low ?? null, prevClose),
+            volume: r.volume ?? null,
+            amount: r.amount ?? null,
+            turnover: r.turnover ?? null,
+            updatedAt: now
+          };
+        }),
+        skipDuplicates: true
+      });
+    }
+  }, { timeout: 120_000, maxWait: 15_000 });
   return rows.length;
 };
 
@@ -165,8 +170,39 @@ export const getTradesByDate = async (stockCodes: string[], date: string = today
   return new Map(rows.map(r => [r.stockCode, r]));
 };
 
-// 获取单股最近 limit 根交易行（按日期倒序）
-export const getStockTrades = async (stockCode: string, limit: number = 250) => {
+// 获取单股最近 limit 根交易行（按日期倒序）。标准日线存在时用原始价 + 后复权因子
+// 生成与旧契约兼容的前复权序列；新表未覆盖的代码继续读旧表，便于渐进迁移
+export const getStockTrades = async (stockCode: string, limit: number = 250): Promise<StockTradeRow[]> => {
+  const bars = await getDailyBars(stockCode, limit);
+  if (bars.length > 0) {
+    const factors = await getAdjustmentFactors(stockCode, bars.map(bar => bar.date));
+    const factorMap = new Map(factors.map(row => [row.date.toISOString(), Number(row.factor)]));
+    const latestFactor = factorMap.get(bars[0]!.date.toISOString()) ?? 1;
+    return bars.map(bar => {
+      const factor = factorMap.get(bar.date.toISOString()) ?? 1;
+      const multiplier = latestFactor > 0 ? factor / latestFactor : 1;
+      const adjust = (value: number | null) => value == null ? null : value * multiplier;
+      const current = adjust(bar.close);
+      const prevClose = adjust(bar.prevClose);
+      return {
+        id: 0,
+        stockCode,
+        date: bar.date,
+        open: adjust(bar.open),
+        current,
+        prevOpen: null,
+        prevClose,
+        high: adjust(bar.high),
+        low: adjust(bar.low),
+        changePct: bar.changePct,
+        amplitude: amplitudeOf(adjust(bar.high), adjust(bar.low), prevClose),
+        volume: bar.volumeShares == null ? null : Number(bar.volumeShares) / 100,
+        amount: bar.amountCny == null ? null : Number(bar.amountCny),
+        turnover: bar.turnover,
+        updatedAt: bar.ingestedAt
+      };
+    });
+  }
   return prisma.stockTrade.findMany({
     where: { stockCode },
     orderBy: { date: 'desc' },

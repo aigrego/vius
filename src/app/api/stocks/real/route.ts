@@ -26,10 +26,10 @@ interface Snap {
   volume: number; // 股
   amount: number; // 元
   turnoverRatio: number;
-  pe: number;
-  pb: number;
-  marketValue: number;
-  circulationValue: number;
+  pe: number | null;
+  pb: number | null;
+  marketValue: number | null;
+  circulationValue: number | null;
   source: string;
 }
 
@@ -83,10 +83,10 @@ async function fetchEastMoneySnaps(items: { code: string; market: string }[]): P
       volume: num(item.f5) * 100,
       amount: num(item.f6),
       turnoverRatio: num(item.f8),
-      pe: num(item.f9),
-      pb: num(item.f23),
-      marketValue: num(item.f20),
-      circulationValue: num(item.f21),
+      pe: optionalNum(item.f9),
+      pb: optionalNum(item.f23),
+      marketValue: optionalNum(item.f20),
+      circulationValue: optionalNum(item.f21),
       source: 'eastmoney',
     });
   }
@@ -95,6 +95,10 @@ async function fetchEastMoneySnaps(items: { code: string; market: string }[]): P
 
 function num(v: unknown): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : 0;
+}
+
+function optionalNum(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
 
 function fromRealtime(q: RealtimeQuote): Snap {
@@ -108,10 +112,10 @@ function fromRealtime(q: RealtimeQuote): Snap {
     volume: q.volume,
     amount: q.amount,
     turnoverRatio: 0,
-    pe: 0,
-    pb: 0,
-    marketValue: 0,
-    circulationValue: 0,
+    pe: null,
+    pb: null,
+    marketValue: null,
+    circulationValue: null,
     source: q.source,
   };
 }
@@ -132,18 +136,18 @@ function fromDb(row: TradeRow, dict?: DictInfo): Snap {
     volume: (row.volume ?? 0) * 100,
     amount: row.amount ?? 0,
     turnoverRatio: row.turnover ?? 0,
-    pe: fin?.pe ?? 0,
-    pb: fin?.pb ?? 0,
-    marketValue: dict?.marketCap ?? 0,
-    circulationValue: dict?.floatMarketCap ?? 0,
+    pe: fin?.pe ?? null,
+    pb: fin?.pb ?? null,
+    marketValue: dict?.marketCap ?? null,
+    circulationValue: dict?.floatMarketCap ?? null,
     source: 'db',
   };
 }
 
 const round = (v: number, p = 1000) => Math.round(v * p) / p;
 
-/* 按 wallstcn 字段名取值；拿不到的字段给 0/''（前端有 .toFixed 调用，不能给 undefined）。 */
-function fieldValue(fullCode: string, bareCode: string, s: Snap, field: string): string | number {
+/* 按 wallstcn 字段名取值；行情数值缺失给 0 兼容旧图形组件，估值/市值未知给 null，前端展示 '-'。 */
+function fieldValue(fullCode: string, bareCode: string, s: Snap, field: string): string | number | null {
   switch (field) {
     case 'prod_code':
       return fullCode;
@@ -323,7 +327,7 @@ export const GET = async (req: NextRequest) => {
         }
       }
 
-      const snapshot: Record<string, Array<string | number>> = {};
+      const snapshot: Record<string, Array<string | number | null>> = {};
       for (let i = 0; i < fullCodes.length; i++) {
         const s = snaps.get(parsed[i]!.code);
         if (!s) continue;
@@ -342,7 +346,7 @@ export const GET = async (req: NextRequest) => {
     const quotes = await fetchRealtimeQuotes(bareCodes, marketHints);
     const byCode = new Map(quotes.map((q) => [q.code, q]));
 
-    const snapshot: Record<string, Array<string | number>> = {};
+    const snapshot: Record<string, Array<string | number | null>> = {};
     for (let i = 0; i < indices.length; i++) {
       const q = byCode.get(bareCodes[i]!);
       if (!q) continue;

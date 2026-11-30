@@ -1,4 +1,5 @@
 import prisma from '@/lib/prisma';
+import { toFullCode } from '@/lib/stock-code';
 
 // 龙虎榜个股上榜记录输入结构（date 为 YYYY-MM-DD，由 replaceLhbDay 统一指定）
 export type TLhbStockInput = {
@@ -40,20 +41,29 @@ export const replaceLhbDay = async (
   seats: TLhbSeatInput[]
 ): Promise<{ stocks: number; seats: number }> => {
   const target = toUtcDate(date);
-  await prisma.$transaction([
-    prisma.lhbStock.deleteMany({ where: { date: target } }),
-    prisma.lhbSeat.deleteMany({ where: { date: target } })
-  ]);
-  for (let start = 0; start < stocks.length; start += BATCH_SIZE) {
-    await prisma.lhbStock.createMany({
-      data: stocks.slice(start, start + BATCH_SIZE).map(s => ({ ...s, date: target }))
-    });
-  }
-  for (let start = 0; start < seats.length; start += BATCH_SIZE) {
-    await prisma.lhbSeat.createMany({
-      data: seats.slice(start, start + BATCH_SIZE).map(s => ({ ...s, date: target }))
-    });
-  }
+  const stockCodeByTrade = new Map(stocks.map(stock => [`${stock.code}:${stock.tradeId}`, toFullCode(stock.code, stock.market)]));
+  await prisma.$transaction(async tx => {
+    await tx.lhbStock.deleteMany({ where: { date: target } });
+    await tx.lhbSeat.deleteMany({ where: { date: target } });
+    for (let start = 0; start < stocks.length; start += BATCH_SIZE) {
+      await tx.lhbStock.createMany({
+        data: stocks.slice(start, start + BATCH_SIZE).map(stock => ({
+          ...stock,
+          stockCode: toFullCode(stock.code, stock.market),
+          date: target
+        }))
+      });
+    }
+    for (let start = 0; start < seats.length; start += BATCH_SIZE) {
+      await tx.lhbSeat.createMany({
+        data: seats.slice(start, start + BATCH_SIZE).map(seat => {
+          const stockCode = stockCodeByTrade.get(`${seat.code}:${seat.tradeId}`);
+          if (!stockCode) throw new Error(`席位缺少榜单关联: ${seat.code}/${seat.tradeId}`);
+          return { ...seat, stockCode, date: target };
+        })
+      });
+    }
+  }, { timeout: 120_000, maxWait: 15_000 });
   return { stocks: stocks.length, seats: seats.length };
 };
 

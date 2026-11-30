@@ -5,14 +5,15 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { NewsManageTab } from './news-manage-tab';
 import { RealtimeManageTab } from './realtime-manage-tab';
 import { LhbManageTab } from './lhb-manage-tab';
+import { DataAssetsTab } from './data-assets-tab';
+import { DataLineageTab } from './data-lineage-tab';
 
-type ManageTabKey = 'realtime' | 'news' | 'lhb';
+type ManageTabKey = 'assets' | 'lineage' | 'realtime' | 'news' | 'lhb';
 
-/* 数据中心：行情管理（行情数据源启停 + 手动同步/日行情补缺）、资讯管理、龙虎榜管理，
-   tabs 展示（仅 admin 可见，接口侧 requireAdmin 兜底）。
+/* 数据中心：数据资产、质量与血缘，以及行情/资讯/龙虎榜数据源管理（仅 admin）。
    定时自动同步由后台 scheduler 执行（见 /cron）。 */
 export default function DataCenterPage() {
-  const [tab, setTab] = useState<ManageTabKey>('realtime');
+  const [tab, setTab] = useState<ManageTabKey>('assets');
   const [role, setRole] = useState<string | null>(null);
 
   // 管理 tab 仅 admin 可见（与设置页管理 tab 同一判定）
@@ -37,7 +38,7 @@ export default function DataCenterPage() {
             </div>
             <div>
               <h1 className="text-xl font-semibold tracking-tight">数据中心</h1>
-              <p className="text-xs text-fg-3">行情 / 信号 / 快讯 同步与数据源管理</p>
+              <p className="text-xs text-fg-3">数据资产、质量血缘与数据源管理</p>
             </div>
           </div>
         </div>
@@ -48,13 +49,19 @@ export default function DataCenterPage() {
           <>
             <Tabs value={tab} onValueChange={(v) => setTab(v as ManageTabKey)} className="mb-6">
               <TabsList>
+                <TabsTrigger value="assets" className="px-4 py-2 text-sm">数据资产</TabsTrigger>
+                <TabsTrigger value="lineage" className="px-4 py-2 text-sm">质量与血缘</TabsTrigger>
                 <TabsTrigger value="realtime" className="px-4 py-2 text-sm">行情管理</TabsTrigger>
                 <TabsTrigger value="news" className="px-4 py-2 text-sm">资讯管理</TabsTrigger>
                 <TabsTrigger value="lhb" className="px-4 py-2 text-sm">龙虎榜管理</TabsTrigger>
               </TabsList>
             </Tabs>
 
-            {tab === 'news' ? (
+            {tab === 'assets' ? (
+              <DataAssetsTab />
+            ) : tab === 'lineage' ? (
+              <DataLineageTab />
+            ) : tab === 'news' ? (
               <NewsManageTab />
             ) : tab === 'lhb' ? (
               <LhbManageTab />

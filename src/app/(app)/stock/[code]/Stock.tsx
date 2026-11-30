@@ -64,7 +64,10 @@ export default function Stock({ code }: { code: string }) {
         return 'text-down'
     }
 
-    const formatUnit = (num: number) => {
+    const formatMetric = (value: unknown, digits = 2) =>
+        typeof value === 'number' && Number.isFinite(value) ? value.toFixed(digits) : '-'
+    const formatUnit = (num: unknown) => {
+        if (typeof num !== 'number' || !Number.isFinite(num)) return '-'
         let i = 0
         let tmp = num
         while (tmp > 10000 && i < 2) {
@@ -123,8 +126,8 @@ export default function Stock({ code }: { code: string }) {
                         <StockMetric name="最低" value={(stockObj['low_px'] as number).toFixed(2)} valueStyle={getTextColor((stockObj['low_px'] as number) - (stockObj['preclose_px'] as number))} />
                         <StockMetric name="振幅" value={`${(stockObj['amplitude'] as number).toFixed(2)}%`} />
                         <StockMetric name="换手率" value={`${(stockObj['turnover_ratio'] as number).toFixed(2)}%`} />
-                        <StockMetric name="市盈率" value={(stockObj['dyn_pe'] as number).toFixed(2)} />
-                        <StockMetric name="市净率" value={(stockObj['dyn_pb_rate'] as number).toFixed(2)} />
+                        <StockMetric name="市盈率" value={formatMetric(stockObj['dyn_pe'])} />
+                        <StockMetric name="市净率" value={formatMetric(stockObj['dyn_pb_rate'])} />
                         <StockMetric name="成交量" value={formatUnit((stockObj['turnover_volume'] as number))} />
                         <StockMetric name="成交额" value={formatUnit((stockObj['turnover_value'] as number))} />
                         <StockMetric name="总市值" value={formatUnit((stockObj['market_value'] as number))} />

@@ -1,0 +1,111 @@
+@base = http://localhost:3000
+@factorId = 替换为因子版本ID
+@factorRunId = 替换为成功的因子运行ID
+@analysisId = 替换为因子检验ID
+@strategyId = 替换为策略版本ID
+@backtestId = 替换为回测ID
+
+### 登录（因子/策略/回测写操作需对应路由 rw）
+POST {{base}}/api/auth/login
+Content-Type: application/json
+
+{"username":"admin","password":"admin123"}
+
+### 因子列表（幂等初始化内置因子）
+GET {{base}}/api/factors
+
+### 创建自定义因子（20日动量）
+POST {{base}}/api/factors
+Content-Type: application/json
+
+{"key":"my_momentum_20d","name":"我的20日动量","category":"自定义","expression":{"kind":"call","op":"PCT_CHANGE","args":[{"kind":"field","field":"close"}],"window":20},"dailyUniverse":null}
+
+### 非法字段应 400，不得执行任意脚本
+POST {{base}}/api/factors
+Content-Type: application/json
+
+{"key":"illegal_factor","name":"非法因子","category":"自定义","expression":{"kind":"field","field":"future_close"}}
+
+### 创建不可变新版本
+POST {{base}}/api/factors/{{factorId}}/versions
+Content-Type: application/json
+
+{"expression":{"kind":"call","op":"PCT_CHANGE","args":[{"kind":"field","field":"close"}],"window":10}}
+
+### 创建因子运行
+POST {{base}}/api/factors/{{factorId}}/runs
+Content-Type: application/json
+
+{"universe":{"type":"custom","codes":["SH600519","SZ000001"]},"from":"2026-01-01","to":"2026-11-30"}
+
+### 因子运行记录与状态
+GET {{base}}/api/factors/{{factorId}}/runs
+
+### 因子值（含 nullReason）
+GET {{base}}/api/factors/{{factorId}}/values?runId={{factorRunId}}&page=1&pageSize=50
+
+### 创建因子检验
+POST {{base}}/api/factor-analyses
+Content-Type: application/json
+
+{"factorRunId":"{{factorRunId}}","parameters":{"rebalanceDays":5,"direction":1,"groups":5,"icType":"both","benchmarkCode":"SH000300"}}
+
+### 检验列表 / 详情（IC、RankIC、IR、分组收益与换手）
+GET {{base}}/api/factor-analyses
+
+###
+GET {{base}}/api/factor-analyses/{{analysisId}}
+
+### 策略列表（幂等初始化底部放量基线）
+GET {{base}}/api/strategies
+
+### 创建自定义策略
+POST {{base}}/api/strategies
+Content-Type: application/json
+
+{"key":"my_bottom_volume","name":"我的底部放量","config":{"universe":{"type":"watchlist"},"filters":[{"key":"volume_ratio_20d","version":1,"op":"gte","value":2},{"key":"price_position_120d","version":1,"op":"lte","value":0.2}],"sort":{"key":"volume_ratio_20d","version":1,"direction":"desc"},"maxPositions":10,"weighting":"equal","maxWeight":1,"holdingDays":5,"rebalanceDays":1,"rebalanceMode":"hold","benchmarkCode":"SH000300","riskFreeRate":0,"costs":{"commissionRate":0.0003,"minCommission":5,"stampDutyRate":0.0005,"slippageBps":0,"dividendTaxRate":0}}}
+
+### 创建策略新版本
+POST {{base}}/api/strategies/{{strategyId}}/versions
+Content-Type: application/json
+
+{"name":"我的底部放量 v2"}
+
+### 创建回测（费用/滑点作为本次不可变快照）
+POST {{base}}/api/backtests
+Content-Type: application/json
+
+{"strategyVersionId":"{{strategyId}}","from":"2026-01-01","to":"2026-11-30","initialCapital":1000000,"benchmarkCode":"SH000300","costs":{"commissionRate":0.0003,"minCommission":5,"stampDutyRate":0.0005,"slippageBps":1}}
+
+### 回测列表 / 详情
+GET {{base}}/api/backtests
+
+###
+GET {{base}}/api/backtests/{{backtestId}}
+
+### 每日净值与基准
+GET {{base}}/api/backtests/{{backtestId}}/series?view=metrics
+
+### 订单、拒单原因
+GET {{base}}/api/backtests/{{backtestId}}/series?view=orders&page=1&pageSize=100
+
+### 成交
+GET {{base}}/api/backtests/{{backtestId}}/series?view=trades&page=1&pageSize=100
+
+### 持仓周期 / 最新每日持仓 / 指定日持仓
+GET {{base}}/api/backtests/{{backtestId}}/series?view=positions
+
+###
+GET {{base}}/api/backtests/{{backtestId}}/series?view=holdings
+
+###
+GET {{base}}/api/backtests/{{backtestId}}/series?view=holdings&date=2026-11-30
+
+### 运行日志
+GET {{base}}/api/backtests/{{backtestId}}/series?view=logs&page=1&pageSize=100
+
+### 协作式取消（queued 直接取消；running 在交易日边界停止）
+POST {{base}}/api/backtests/{{backtestId}}/cancel
+
+### 越权验证：使用另一用户 cookie 请求上述详情应 404；member 默认 POST 应 403；hidden GET 应 403
+GET {{base}}/api/backtests/{{backtestId}}

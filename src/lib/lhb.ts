@@ -16,7 +16,7 @@ const PAGE_SIZE = 500; // datacenter 单页上限 500
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 // 带超时与重试的 datacenter 请求，返回 data 数组与总页数
-async function fetchDatacenter(params: Record<string, string>): Promise<{ pages: number; data: any[] }> {
+export async function fetchDatacenter(params: Record<string, string>): Promise<{ pages: number; data: any[] }> {
   const qs = new URLSearchParams(params).toString();
   const url = `${DC_BASE}?${qs}`;
   let lastError: Error | null = null;

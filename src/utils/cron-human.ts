@@ -39,10 +39,14 @@ export function cronToHuman(expr: string): string {
   const dowPrefix = dowText(dow!);
   if (dowPrefix === null) return expr;
 
-  // 每 N 秒（6 段，秒位 */n，其余时间位 *）
+  // 每 N 秒（6 段，秒位 */n，分钟位 *；支持全时段、小时段和指定小时）
   const secStep = sec?.match(/^\*\/(\d+)$/);
-  if (secStep && min === '*' && hour === '*') {
-    return join(dowPrefix, `每 ${secStep[1]} 秒`);
+  if (secStep && min === '*') {
+    if (hour === '*') return join(dowPrefix, `每 ${secStep[1]} 秒`);
+    const range = hour!.match(/^(\d+)-(\d+)$/);
+    if (range) return join(dowPrefix, `${range[1]}~${range[2]} 点每 ${secStep[1]} 秒`);
+    if (/^\d+$/.test(hour!)) return join(dowPrefix, `${hour} 点每 ${secStep[1]} 秒`);
+    return expr;
   }
 
   // 每 N 分钟（分位 */n）
@@ -62,6 +66,14 @@ export function cronToHuman(expr: string): string {
     if (range) return join(dowPrefix, `${range[1]}~${range[2]} 点每分钟`);
     if (/^\d+$/.test(hour!)) return join(dowPrefix, `${hour} 点每分钟`);
     return expr;
+  }
+
+  // 每 N 小时（小时位 */n 或 a-b/n）
+  if (/^\d+$/.test(min!)) {
+    const rangeStep = hour!.match(/^(\d+)-(\d+)\/(\d+)$/);
+    if (rangeStep) return join(dowPrefix, `${rangeStep[1]}~${rangeStep[2]} 点每 ${rangeStep[3]} 小时第 ${min} 分`);
+    const hourStep = hour!.match(/^\*\/(\d+)$/);
+    if (hourStep) return join(dowPrefix, `每 ${hourStep[1]} 小时第 ${min} 分`);
   }
 
   // 固定时刻（分/时均为数字）

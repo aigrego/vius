@@ -72,7 +72,7 @@ export type TRealData = {
     data: {
         fields: string[]
         snapshot: {
-            [key: string]: Array<string | number>
+            [key: string]: Array<string | number | null>
         }
     }
 

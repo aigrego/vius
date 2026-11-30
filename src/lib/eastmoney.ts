@@ -16,8 +16,8 @@ export interface DailyBar {
   high: number;
   low: number;
   volume: number;
-  amount: number;
-  changePct: number;
+  amount: number | null;
+  changePct: number | null;
   turnover: number | null;
   prevClose?: number | null; // 昨收（快照接口 f18；历史K线由调用方按前一根 close 推导）
 }
@@ -90,7 +90,7 @@ export function inferAStockMarket(code: string): string {
 // 对收盘后的日线同步无影响）；逐页尝试，主站恢复后自动回切
 const CLIST_HOSTS = ['https://push2.eastmoney.com', 'https://push2delay.eastmoney.com'];
 
-async function fetchClistAll(fields: string): Promise<any[]> {
+export async function fetchClistAll(fields: string): Promise<any[]> {
   const pageSize = 100;
   const result: any[] = [];
   let page = 1;
@@ -175,18 +175,19 @@ const KLINE_HOSTS = [
   'https://push2delay.eastmoney.com'
 ];
 
-// 腾讯日K兜底源（东财封 IP 时使用）：无成交额与换手率字段，
-// amount 记 0（筹码分布会用 (high+low+close)/3 兜底均价），turnover 记 null
+// 腾讯日K兜底源（东财封 IP 时使用）：无成交额与换手率字段，缺失值保持 null，不能伪造为 0
 async function fetchHistoryKlineTencent(
   code: string,
   market: string,
-  limit: number
+  limit: number,
+  adjust: AdjustmentMode
 ): Promise<(DailyBar & { date: string })[]> {
   const symbol = `${market}${code}`;
-  const url = `https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${symbol},day,,,${limit},qfq`;
+  const fq = adjust === 'forward' ? 'qfq' : adjust === 'backward' ? 'hfq' : '';
+  const url = `https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${symbol},day,,,${limit},${fq}`;
   const json = await fetchWithRetry(url);
   const data = json?.data?.[symbol];
-  const klines = data?.qfqday ?? data?.day;
+  const klines = (fq ? data?.[`${fq}day`] : null) ?? data?.day;
   if (!Array.isArray(klines)) return [];
 
   const bars: (DailyBar & { date: string })[] = [];
@@ -203,26 +204,29 @@ async function fetchHistoryKlineTencent(
       high: h,
       low: l,
       volume: parseFloat(volume) || 0,
-      amount: 0,
-      changePct: 0, // 腾讯源无涨跌幅，落库后由快照数据覆盖当日值；历史值不参与信号判断
+      amount: null,
+      changePct: null,
       turnover: null
     });
   }
   return bars;
 }
 
-// 获取单股历史日K（前复权），返回按日期升序
+export type AdjustmentMode = 'none' | 'forward' | 'backward';
+
+// 获取单股历史日K，默认未复权；forward=前复权，backward=后复权，返回按日期升序
 export async function fetchHistoryKline(
   code: string,
   market: string,
-  limit: number = 250
+  limit: number = 250,
+  adjust: AdjustmentMode = 'none'
 ): Promise<(DailyBar & { date: string })[]> {
-  // secid 市场段：sh/bj=1，sz=0
   const secid = `${market === 'sz' ? '0' : '1'}.${code}`;
+  const fqt = adjust === 'forward' ? 1 : adjust === 'backward' ? 2 : 0;
   // fields2: f51日期 f52开 f53收 f54高 f55低 f56成交量(手) f57成交额 f59涨跌幅 f61换手率
   const path =
     `/api/qt/stock/kline/get?secid=${secid}` +
-    `&klt=101&fqt=1&lmt=${limit}&end=20500101` +
+    `&klt=101&fqt=${fqt}&lmt=${limit}&end=20500101` +
     `&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f59,f61`;
   for (const host of KLINE_HOSTS) {
     try {
@@ -236,8 +240,7 @@ export async function fetchHistoryKline(
       // 继续尝试下一个源
     }
   }
-  // 东财全源不可用，降级腾讯
-  return fetchHistoryKlineTencent(code, market, limit);
+  return fetchHistoryKlineTencent(code, market, limit, adjust);
 }
 
 // 解析东财 klines 逗号分隔行
@@ -254,6 +257,8 @@ function parseEmKlines(code: string, klines: string[]): (DailyBar & { date: stri
     const low = parseFloat(parts[4]!);
     if ([open, close, high, low].some(v => !Number.isFinite(v))) continue;
     const turnover = parseFloat(parts[8]!);
+    const amount = parseFloat(parts[6]!);
+    const changePct = parseFloat(parts[7]!);
     bars.push({
       code,
       date,
@@ -262,8 +267,8 @@ function parseEmKlines(code: string, klines: string[]): (DailyBar & { date: stri
       high,
       low,
       volume: parseFloat(parts[5]!) || 0,
-      amount: parseFloat(parts[6]!) || 0,
-      changePct: parseFloat(parts[7]!) || 0,
+      amount: Number.isFinite(amount) ? amount : null,
+      changePct: Number.isFinite(changePct) ? changePct : null,
       turnover: Number.isFinite(turnover) ? turnover : null
     });
   }

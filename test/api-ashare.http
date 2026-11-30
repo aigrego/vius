@@ -46,3 +46,9 @@ POST {{base}}/api/auth/login
 Content-Type: application/json
 
 {"username": "admin", "password": "admin123"}
+
+### AI 数据查询（需登录；未配置对应密钥时返回明确错误并落 ai_query_log）
+POST {{base}}/api/ashare/ai/query
+Content-Type: application/json
+
+{"provider": "serper", "query": "贵州茅台 最新公告"}

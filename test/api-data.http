@@ -1,0 +1,34 @@
+@base = http://localhost:3000
+
+### 登录（REST Client 会保留 session cookie；数据资产接口仅 admin）
+POST {{base}}/api/auth/login
+Content-Type: application/json
+
+{"username":"admin","password":"admin123"}
+
+### 数据集目录
+GET {{base}}/api/data/datasets
+
+### 标准日线：筛选、分页
+GET {{base}}/api/data/datasets/daily_bar?view=list&code=SH600519&from=2026-01-01&to=2026-12-31&source=eastmoney&page=1&pageSize=20
+
+### 数据集概览
+GET {{base}}/api/data/datasets/daily_bar?view=overview&code=SH600519
+
+### 复合主键详情（id 为 JSON 数组 URL 编码；示例为 stock_dict.code=SH600519）
+GET {{base}}/api/data/datasets/stock_dict?view=detail&id=%5B%22SH600519%22%5D
+
+### 原始响应安全摘要（不返回完整大响应，敏感键脱敏）
+GET {{base}}/api/data/datasets/raw_payload?view=list&page=1&pageSize=20
+
+### 财务事实：通过关联财报筛选股票和公告时间
+GET {{base}}/api/data/datasets/financial_fact?view=list&code=SH600519&from=2026-01-01&to=2026-12-31&keyword=ROE
+
+### 质量与血缘
+GET {{base}}/api/data/lineage?status=failed&issueStatus=open
+
+### 不存在的数据集应 404
+GET {{base}}/api/data/datasets/not_a_table
+
+### 非法日期应 400
+GET {{base}}/api/data/datasets/daily_bar?from=2026-13-99

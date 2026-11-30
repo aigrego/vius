@@ -3,10 +3,10 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Activity, Database, KeyRound, LayoutGrid, LineChart, ListChecks, Newspaper, Settings, Timer, Trophy, Wallet } from 'lucide-react';
+import { Activity, BarChart3, Database, FlaskConical, KeyRound, LayoutGrid, LineChart, ListChecks, Newspaper, Settings, Settings2, Timer, Trophy, Wallet } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-/* 左侧 244px 导航栏：行情总览 / 股票池 / 持仓股 / A股总览 / 资讯管理 / 数据管理 / 放量信号 / 龙虎榜，
+/* 左侧 244px 导航栏：行情、持仓、数据、放量信号、因子、策略与回测，
    底部固定「Agent 接入 / 设置」入口（「定时任务」按权限插入）。
    用 usePathname 高亮当前项（选中态为品牌色淡底 + 品牌色文字）。
    入口可见性按 /api/auth/permissions 的路由权限档过滤：hidden 不显示；
@@ -63,6 +63,24 @@ const NAV_ITEMS: NavEntry[] = [
     label: '放量信号',
     href: '/analysis',
     match: (p) => p.startsWith('/analysis'),
+  },
+  {
+    icon: <FlaskConical size={16} />,
+    label: '因子研究',
+    href: '/factors',
+    match: (p) => p.startsWith('/factors'),
+  },
+  {
+    icon: <Settings2 size={16} />,
+    label: '策略管理',
+    href: '/strategies',
+    match: (p) => p.startsWith('/strategies'),
+  },
+  {
+    icon: <BarChart3 size={16} />,
+    label: '日线回测',
+    href: '/backtests',
+    match: (p) => p.startsWith('/backtests'),
   },
   {
     icon: <Trophy size={16} />,

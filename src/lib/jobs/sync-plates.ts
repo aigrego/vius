@@ -7,12 +7,8 @@ import { upsertPlateCache, getPlateCache, type PlateKind } from '@/model/PlateCa
 import { upsertPlates, replacePlateStocks, type TPlateItem } from '@/model/Plate';
 import { upsertStockDicts, type TStockDictItem } from '@/model/StockDict';
 import { normalizeMarket } from '@/lib/stock-code';
-
-// 北京时区当前分钟数（0-1439）
-const getBeijingMinutes = (): number => {
-  const now = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Shanghai' }));
-  return now.getHours() * 60 + now.getMinutes();
-};
+import prisma from '@/lib/prisma';
+import { isContinuousAuctionNow } from '@/lib/trading-calendar';
 
 // 各 kind 的采集函数（payload 统一 JSON.stringify 后落库）
 const COLLECTORS: Record<PlateKind, () => Promise<string>> = {
@@ -22,21 +18,61 @@ const COLLECTORS: Record<PlateKind, () => Promise<string>> = {
   xgb_fall: async () => JSON.stringify(await fetchXgbPlates(false))
 };
 
+const saveXgbSectorFlows = async (payloads: any[][]): Promise<void> => {
+  const plateMap = new Map<string, TPlateItem & { changePct: number | null; mainNet: number | null }>();
+  for (const payload of payloads) {
+    for (const item of payload) {
+      if (typeof item?.plate_id !== 'number' || typeof item?.plate_name !== 'string') continue;
+      plateMap.set(`xgb:${item.plate_id}`, {
+        code: `xgb:${item.plate_id}`,
+        name: item.plate_name,
+        kind: 'concept',
+        source: 'xgb',
+        changePct: typeof item.core_avg_pcp === 'number' ? item.core_avg_pcp : null,
+        mainNet: typeof item.fund_flow === 'number' ? item.fund_flow : null
+      });
+    }
+  }
+  if (plateMap.size === 0) return;
+  const rows = [...plateMap.values()];
+  await upsertPlates(rows);
+  const flowTime = new Date();
+  await prisma.$transaction(async tx => {
+    await tx.sectorFlow.deleteMany({
+      where: { plateCode: { in: rows.map(row => row.code) }, period: '1m', flowTime }
+    });
+    await tx.sectorFlow.createMany({
+      data: rows.map(row => ({
+        plateCode: row.code,
+        period: '1m',
+        flowTime,
+        changePct: row.changePct,
+        mainNet: row.mainNet,
+        source: 'xgb'
+      }))
+    });
+  });
+};
+
 export const syncPlates = async (): Promise<{ refreshed: string[]; failed: string[] }> => {
-  // 仅交易时段刷新（9:30-15:00 北京时间），其余时间页面读最后一次快照即可
-  const minutes = getBeijingMinutes();
-  if (minutes < 9 * 60 + 30 || minutes > 15 * 60) {
+  // 仅交易日连续竞价时段刷新，其余时间页面读最后一次快照即可
+  if (!(await isContinuousAuctionNow())) {
     return { refreshed: [], failed: [] };
   }
 
   const refreshed: string[] = [];
   const failed: string[] = [];
+  const xgbPayloads: any[][] = [];
   // 单类失败不影响其他类
   await Promise.all(
     (Object.keys(COLLECTORS) as PlateKind[]).map(async kind => {
       try {
         const payload = await COLLECTORS[kind]();
         await upsertPlateCache(kind, payload);
+        if (kind === 'xgb_rise' || kind === 'xgb_fall') {
+          const parsed = JSON.parse(payload);
+          if (Array.isArray(parsed)) xgbPayloads.push(parsed);
+        }
         refreshed.push(kind);
       } catch (error) {
         console.error(`[sync-plates] ${kind} 刷新失败:`, error);
@@ -44,6 +80,7 @@ export const syncPlates = async (): Promise<{ refreshed: string[]; failed: strin
       }
     })
   );
+  await saveXgbSectorFlows(xgbPayloads);
   console.log(`[sync-plates] 刷新 ${refreshed.length} 类${failed.length > 0 ? `，失败: ${failed.join(',')}` : ''}`);
   return { refreshed, failed };
 };
